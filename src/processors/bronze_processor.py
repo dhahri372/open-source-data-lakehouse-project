@@ -1,125 +1,214 @@
-"""Bronze layer: Raw data ingestion with no validation."""
-from datetime import datetime
-from typing import Dict, Any
+
+"""Bronze layer: Raw NYC Taxi data ingestion into Delta Lake."""
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, Any, Optional
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from deltalake import DeltaTable, write_deltalake
+from deltalake.exceptions import TableNotFoundError
+
 from src.processors.base_processor import BaseProcessor
-from src.generators.sales_generator import SalesDataGenerator
-from src.models.schemas import Product, Customer
+from src.config import get_config
 
 
 class BronzeProcessor(BaseProcessor):
     """
-    Bronze layer processor - ingests raw data without validation.
-    Accepts dirty data intentionally for downstream cleaning.
+    Ingest raw NYC Taxi Parquet batches into Delta Lake.
+    No business cleaning is performed in Bronze.
     """
-    
+
     def _validate_config(self) -> None:
-        """Validate Bronze-specific configuration."""
-        self.bronze_bucket = self._get_bucket('bronze')
-        self.generator = SalesDataGenerator()
-        self.logger.info(f"Bronze bucket: {self.bronze_bucket}")
-    
-    def process(self, **kwargs) -> Dict[str, Any]:
-        """
-        Ingest sales data to Bronze layer.
-        
-        Returns:
-            {
-                "key": "s3_key_path",
-                "count": record_count,
-                "timestamp": "2024-01-01T12:00:00"
-            }
-        """
+        self.bronze_bucket = self._get_bucket("bronze")
+        self.raw_path = Path(get_config("dataset", "raw_path"))
+        self.batches = get_config("dataset", "batches", default=[])
+
+        self.table_uri = f"s3://{self.bronze_bucket}/nyc_taxi"
+        self.storage_options = self.storage.get_storage_options()
+
+        if not self.batches:
+            raise ValueError("No batches configured in pipeline_config.yaml")
+
+        self.storage.create_bucket(self.bronze_bucket)
+
+        self.logger.info(f"Bronze table: {self.table_uri}")
+
+    def _table_exists(self) -> bool:
+        """Check whether the Bronze Delta table already exists."""
         try:
-            # Generate sales data (with intentional dirty data)
-            sales_data = self.generator.generate_sales()
-            
-            if not sales_data:
-                self.logger.warning("No sales data generated")
-                return {"key": None, "count": 0, "status": "skipped"}
-            
-            # Create timestamped key for incremental loading
-            timestamp = datetime.utcnow()
-            timestamp_str = timestamp.strftime("%Y%m%d_%H%M%S")
-            key = f"sales/sales_{timestamp_str}.json"
-            
-            # Upload to Bronze (NO VALIDATION - accept dirty data)
-            self.storage.upload_json(
-                bucket=self.bronze_bucket,
-                key=key,
-                data=sales_data
+            DeltaTable(
+                self.table_uri,
+                storage_options=self.storage_options
             )
-            
-            # Track metrics
-            self._track_metrics(
-                layer='bronze',
-                table='sales',
-                count=len(sales_data)
+            return True
+        except TableNotFoundError:
+            return False
+
+    def _build_batches(self, parquet_file, filename, batch_id, ingestion_time):
+        """
+        Read the source Parquet file in small batches.
+        Add ingestion metadata without loading the entire file into RAM.
+        """
+
+        source_schema = parquet_file.schema_arrow
+
+        metadata_fields = [
+            pa.field("_source_file", pa.string()),
+            pa.field("_ingested_at", pa.string()),
+            pa.field("_batch_id", pa.string()),
+        ]
+
+        output_schema = source_schema
+        for field in metadata_fields:
+            if field.name in output_schema.names:
+                raise ValueError(
+                    f"Source already contains reserved column: {field.name}"
+                )
+            output_schema = output_schema.append(field)
+
+        for record_batch in parquet_file.iter_batches(batch_size=100_000):
+            row_count = record_batch.num_rows
+
+            arrays = list(record_batch.columns) + [
+                pa.array([filename] * row_count, type=pa.string()),
+                pa.array([ingestion_time] * row_count, type=pa.string()),
+                pa.array([batch_id] * row_count, type=pa.string()),
+            ]
+
+            yield pa.RecordBatch.from_arrays(
+                arrays,
+                schema=output_schema
             )
-            
-            self.logger.info(
-                f"✓ Ingested {len(sales_data)} sales records to {key}"
-            )
-            
+
+    def process(
+        self,
+        batch_file: Optional[str] = None,
+        **kwargs
+    ) -> Dict[str, Any]:
+
+        try:
+            files = [batch_file] if batch_file else self.batches
+
+            results = []
+
+            for filename in files:
+                file_path = self.raw_path / filename
+
+                if not file_path.is_file():
+                    raise FileNotFoundError(
+                        f"NYC Taxi batch not found: {file_path}"
+                    )
+
+                self.logger.info(f"Processing batch: {filename}")
+
+                parquet_file = pq.ParquetFile(file_path)
+                count = parquet_file.metadata.num_rows
+
+                if count == 0:
+                    self.logger.warning(f"Empty batch skipped: {filename}")
+                    continue
+
+                batch_id = Path(filename).stem
+                ingestion_time = datetime.now(
+                    timezone.utc
+                ).isoformat()
+
+                batches = self._build_batches(
+                    parquet_file,
+                    filename,
+                    batch_id,
+                    ingestion_time
+                )
+
+                # RecordBatchReader allows Delta Lake to consume
+                # the data progressively.
+                reader = pa.RecordBatchReader.from_batches(
+                    self._get_output_schema(parquet_file),
+                    batches
+                )
+
+                table_exists = self._table_exists()
+
+                if table_exists:
+                    # Replace only this batch on re-ingestion.
+                    predicate = f"_batch_id = '{batch_id}'"
+
+                    write_deltalake(
+                        self.table_uri,
+                        reader,
+                        mode="overwrite",
+                        predicate=predicate,
+                        schema_mode="merge",
+                        storage_options=self.storage_options
+                    )
+                else:
+                    write_deltalake(
+                        self.table_uri,
+                        reader,
+                        mode="append",
+                        partition_by=["_batch_id"],
+                        schema_mode="merge",
+                        storage_options=self.storage_options
+                    )
+
+                self._track_metrics(
+                    layer="bronze",
+                    table="nyc_taxi",
+                    count=count
+                )
+
+                self.logger.info(
+                    f"Ingested {count} records from {filename}"
+                )
+
+                results.append({
+                    "batch_id": batch_id,
+                    "source_file": filename,
+                    "count": count,
+                    "status": "success"
+                })
+
             return {
-                "key": key,
-                "count": len(sales_data),
-                "timestamp": timestamp.isoformat(),
+                "table": self.table_uri,
+                "batches_processed": len(results),
+                "total_records": sum(
+                    item["count"] for item in results
+                ),
+                "results": results,
                 "status": "success"
             }
-            
+
         except Exception as e:
-            self._handle_error(e, "bronze_sales_ingestion")
-    
-    def load_dimensions(self) -> Dict[str, Any]:
-        """
-        Load dimension tables (products and customers).
-        Idempotent - skips if already loaded.
-        
-        Returns:
-            {"status": "loaded" | "skipped", "products": int, "customers": int}
-        """
-        try:
-            # Check if dimensions already exist (idempotency)
-            products_key = "dimensions/products.json"
-            customers_key = "dimensions/customers.json"
-            
-            if self.storage.object_exists(self.bronze_bucket, products_key):
-                self.logger.info("✓ Dimensions already loaded, skipping")
-                return {
-                    "status": "skipped",
-                    "reason": "already_exists"
-                }
-            
-            # Generate dimension data
-            products = self.generator.generate_products()
-            customers = self.generator.generate_customers()
-            
-            # Validate dimensions (unlike sales, dimensions should be clean)
-            validated_products = [Product(**p).dict() for p in products]
-            validated_customers = [Customer(**c).dict() for c in customers]
-            
-            # Upload to Bronze
-            self.storage.upload_json(
-                bucket=self.bronze_bucket,
-                key=products_key,
-                data=validated_products
-            )
-            
-            self.storage.upload_json(
-                bucket=self.bronze_bucket,
-                key=customers_key,
-                data=validated_customers
-            )
-            
-            self.logger.info(
-                f"✓ Loaded {len(products)} products and {len(customers)} customers"
-            )
-            
-            return {
-                "status": "loaded",
-                "products": len(products),
-                "customers": len(customers)
-            }
-            
-        except Exception as e:
-            self._handle_error(e, "dimension_loading")
+            self._handle_error(e, "bronze_nyc_taxi_ingestion")
+
+    @staticmethod
+    def _get_output_schema(parquet_file):
+        """Return the source schema with the three metadata columns."""
+
+        schema = parquet_file.schema_arrow
+
+        for field in [
+            pa.field("_source_file", pa.string()),
+            pa.field("_ingested_at", pa.string()),
+            pa.field("_batch_id", pa.string()),
+        ]:
+            if field.name in schema.names:
+                raise ValueError(
+                    f"Source already contains reserved column: {field.name}"
+                )
+            schema = schema.append(field)
+
+        return schema
+
+
+if __name__ == "__main__":
+    processor = BronzeProcessor()
+    result = processor.process()
+
+    print("\n========== BRONZE INGESTION RESULT ==========")
+    print(result)
+
+

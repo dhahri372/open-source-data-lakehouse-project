@@ -1,22 +1,37 @@
-# Ignore data folders
+
+# Data files
 data/
+*.parquet
+*.csv
 
-# Ignore Airflow files
-airflow/logs/
-plugins/
-logs/
-airflow.cfg
-
-# Ignore Python virtual environment
-venv/
+# Environment and secrets
 .env
+.env.*
+!.env.example
+venv/
+.venv/
 
-# Ignore IDE-specific files
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# IDE
 .idea/
 .vscode/
 
-# Ignore Python compiled files
-__pycache__/
-*.pyc
+# Logs
+logs/
+*.log
+airflow/logs/
+airflow.cfg
 
-plugins/
+# OS
+.DS_Store
+Thumbs.db
+# Local credentials and storage configuration
+dockerr/seaweedfs/s3.json
+config/pipeline_config.local.yaml
+
+docker/seaweedfs/s3.json

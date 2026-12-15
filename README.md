@@ -1,773 +1,479 @@
-# **Batch Data Pipeline with Airflow, DuckDB, Delta Lake, Trino and Metabase**
+# NYC Taxi Data Lakehouse
 
-![Docker](https://img.shields.io/badge/Docker-Enabled-blue?logo=docker) ![Apache Airflow](https://img.shields.io/badge/Apache%20Airflow-Orchestration-017CEE?logo=apacheairflow) ![DuckDB](https://img.shields.io/badge/DuckDB-Processing-yellow?logo=duckdb) ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Table%20Format-blue?logo=delta) ![Trino](https://img.shields.io/badge/Trino-SQL%20Query%20Engine-green?logo=trino) ![Metabase](https://img.shields.io/badge/Metabase-Visualization-509EE3?logo=metabase)
+A lightweight, open-source Data Lakehouse built with **Python, Delta Lake, DuckDB, PyArrow and SeaweedFS** to process and analyze real NYC Yellow Taxi trip data.
 
----
+The project implements a Medallion Architecture (Bronze → Silver → Gold), incremental batch processing, data quality validation, data governance, and analytical SQL queries without requiring Apache Spark or Java.
 
-## **📖 Overview**
-This project demonstrates a **batch data pipeline** following the **Medallion Architecture** (Bronze → Silver → Gold). It showcases how to ingest, clean, validate, aggregate, and visualize sales data using modern data engineering tools, all containerized with Docker for easy deployment.
+## 1. Project Overview
 
-🔎 **Technologies Used:**
+This project demonstrates the implementation of a local Data Lakehouse designed for a resource-constrained environment (8 GB RAM).
 
-- **Orchestration:** [Apache Airflow](https://airflow.apache.org/)
-- **Data Processing:** [DuckDB](https://duckdb.org/)
-- **Data Lake Format:** [Delta Lake](https://delta.io/)
-- **Object Storage:** [MinIO (S3-compatible)](https://min.io/)
-- **Query Engine:** [Trino](https://trino.io/)
-- **Visualization:** [Metabase](https://www.metabase.com/)
-- **Data Quality:** [Soda Core](https://www.soda.io/)
-- **Lineage:** [OpenLineage](https://openlineage.io/) + [Marquez](https://marquezproject.ai/)
-- **Observability:** [Prometheus](https://prometheus.io/) + [Grafana](https://grafana.com/)
+It processes three monthly NYC Yellow Taxi datasets from 2026 and provides a reproducible pipeline for data ingestion, transformation, quality validation, analytics, and Delta Lake demonstrations.
 
-This pipeline is perfect for **data engineers** and **students** interested in learning how to design batch data systems with data quality, observability, and lineage tracking.
+### Key Results
 
----
+| Metric | Result |
+|---|---:|
+| Source batches | 3 |
+| Total Bronze records | 11,077,206 |
+| Valid Silver records | 10,493,993 |
+| Quarantined records | 583,213 |
+| Data quality rules | 8 |
+| Gold aggregate tables | 3 |
+| Business questions | 7 |
+| Delta Lake demonstrations | 6 |
 
-## **🏗️ Architecture**
+## 2. Architecture
 
-![Architecture Diagram](img/architecture.png)
+The project follows the Medallion Architecture:
 
-### **Data Flow:**
+**Bronze → Silver → Gold**
 
-1. **Data Generator** simulates realistic sales transactions with intentional data quality issues (~20% dirty data)
-2. **Bronze Layer** ingests raw JSON data to MinIO without validation
-3. **Silver Layer** cleans, validates, and deduplicates data into Delta Lake tables
-4. **Quality Checks** validates Silver data using Soda Core with 15+ checks
-5. **Gold Layer** creates business aggregations (daily sales, product performance, customer segments)
-6. **Trino** provides SQL interface for querying Delta Lake tables
-7. **Metabase** visualizes business metrics through interactive dashboards
-8. **Marquez** tracks data lineage across the entire pipeline
-9. **Grafana** monitors pipeline health and performance metrics
+- **Bronze:** Ingests source records into Delta Lake while preserving technical metadata.
+- **Silver:** Cleans, validates, deduplicates, and enriches records.
+- **Gold:** Produces business-oriented aggregate tables for analytical queries.
 
----
+### Technology Stack
 
-## **🛠️ Tech Stack**
+| Component | Technology | Version / Purpose |
+|---|---|---|
+| Programming language | Python | 3.11 |
+| Object storage | SeaweedFS | 4.48 |
+| Table format | Delta Lake | 1.6.6 |
+| Analytical engine | DuckDB | 2.0.0 |
+| Columnar processing | PyArrow | 26.0.1 |
+| Storage client | Boto3 | 1.44.23 |
+| Data manipulation | Pandas | 3.1.2 |
+| Visualization | Matplotlib | 3.11.2 |
+| Configuration | PyYAML | 6.0.4 |
 
-| **Component**         | **Technology**                                                              | **Purpose**                                         |
-|-----------------------|-----------------------------------------------------------------------------|-----------------------------------------------------|
-| **Orchestration**     | [Apache Airflow](https://airflow.apache.org/)                       | DAG scheduling and task management                  |
-| **Data Processing**   | [DuckDB](https://duckdb.org/)                                       | Fast analytical processing in-memory                |
-| **Data Lake Format**  | [Delta Lake](https://delta.io/)                                            | ACID transactions, time travel, schema evolution    |
-| **Object Storage**    | [MinIO](https://min.io/)                                                   | S3-compatible storage for Bronze/Silver/Gold layers |
-| **Query Engine**      | [Trino](https://trino.io/)                                                 | Distributed SQL querying on Delta Lake             |
-| **Visualization**     | [Metabase](https://www.metabase.com/)                                      | Interactive dashboards and BI                       |
-| **Data Quality**      | [Soda Core](https://www.soda.io/)                                          | Data validation and quality checks                  |
-| **Data Lineage**      | [Marquez](https://marquezproject.ai/) + [OpenLineage](https://openlineage.io/) | End-to-end data lineage tracking            |
-| **Observability**     | [Prometheus](https://prometheus.io/) + [Grafana](https://grafana.com/)    | Metrics collection and visualization                |
-| **Data Generation**   | [Faker](https://faker.readthedocs.io/) + [Faker Commerce](https://pypi.org/project/faker-commerce/) | Realistic sales data simulation |
+## 3. Data Source
 
----
+The project uses real NYC Yellow Taxi trip data published by the **New York City Taxi and Limousine Commission (TLC)**.
 
-## **📦 Project Structure**
+Official source: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
 
-```bash
-duckmesh-sales/
-├── airflow/
-│   └── dags/
-│       └── sales_pipeline.py          # Main Airflow DAG
+Three monthly Parquet datasets are processed:
+
+| Batch | Records |
+|---|---:|
+| January 2026 | 3,724,889 |
+| February 2026 | 3,399,866 |
+| March 2026 | 3,952,451 |
+| **Total** | **11,077,206** |
+
+The project also uses the NYC Taxi Zone Lookup dataset to enrich trip records with pickup and drop-off location information.
+
+### Data Dictionary
+
+The following table describes the main source fields and derived attributes used in the pipeline.
+
+| Field | Description |
+|---|---|
+| `VendorID` | Identifier of the taxi technology provider |
+| `tpep_pickup_datetime` | Trip pickup timestamp |
+| `tpep_dropoff_datetime` | Trip drop-off timestamp |
+| `passenger_count` | Number of passengers |
+| `trip_distance` | Trip distance in miles |
+| `PULocationID` | Pickup taxi zone identifier |
+| `DOLocationID` | Drop-off taxi zone identifier |
+| `payment_type` | Payment method code |
+| `fare_amount` | Base trip fare |
+| `total_amount` | Total amount charged |
+| `trip_id` | Technical identifier generated by the pipeline |
+| `pickup_date` | Derived pickup date |
+| `pickup_hour` | Derived pickup hour |
+| `trip_duration` | Derived trip duration |
+| `_source_file` | Original source filename |
+| `_ingested_at` | Ingestion timestamp |
+| `_batch_id` | Processing batch identifier |
+
+The source dataset contains additional fields. The table above lists the principal fields used in the analytical workflow.
+
+### Schema Evolution
+
+A schema evolution scenario is demonstrated by adding an `airport_trip` Boolean column to the March batch.
+
+This change is explicitly simulated for demonstration purposes. It is not presented as an original schema change in the TLC source data.
+
+## 4. Data Pipeline
+
+### 4.1 Bronze Layer
+
+The Bronze processor ingests the three Parquet batches into Delta Lake.
+
+Main characteristics:
+
+- Preserves source records.
+- Processes data in batches of 100,000 rows.
+- Adds technical metadata:
+  - `_source_file`
+  - `_ingested_at`
+  - `_batch_id`
+- Partitions data by `_batch_id`.
+- Supports batch-level reprocessing using overwrite predicates.
+
+### 4.2 Silver Layer
+
+The Silver processor applies data transformations and quality validation using DuckDB.
+
+Main operations:
+
+- Data type and timestamp handling.
+- Technical trip identifier generation.
+- Duplicate detection and removal.
+- Trip duration and derived date/hour attributes.
+- Taxi zone enrichment using the lookup dataset.
+- Separation of valid records and rejected records.
+
+Eight quality rules are implemented, covering:
+
+1. Missing or invalid pickup timestamps.
+2. Missing or invalid drop-off timestamps.
+3. Invalid trip duration.
+4. Invalid trip distance.
+5. Invalid passenger count.
+6. Invalid fare amount.
+7. Invalid total amount or unknown taxi zones.
+8. Duplicate trips.
+
+### Silver Processing Results
+
+| Batch | Valid records | Quarantined records |
+|---|---:|---:|
+| January 2026 | 3,518,037 | 206,852 |
+| February 2026 | 3,211,690 | 188,176 |
+| March 2026 | 3,764,266 | 188,185 |
+| **Total** | **10,493,993** | **583,213** |
+
+The following reconciliation is validated:
+
+`Bronze records = Silver records + Quarantined records`
+
+### 4.3 Gold Layer
+
+The Gold processor generates three analytical Delta tables:
+
+| Table | Description |
+|---|---|
+| `daily_trip_summary` | Daily trip and revenue metrics |
+| `zone_performance` | Pickup zone performance |
+| `hourly_demand` | Trip demand by hour |
+
+Gold tables are updated incrementally using batch-level overwrite predicates.
+
+### Gold Results
+
+| Gold table | Rows |
+|---|---:|
+| `daily_trip_summary` | 98 |
+| `zone_performance` | 778 |
+| `hourly_demand` | 2,167 |
+
+## 5. Business Analytics
+
+Seven business questions are implemented using SQL queries executed through DuckDB.
+
+Each question includes:
+
+- A SQL query.
+- A Python execution script.
+- A CSV result.
+- A PNG visualization.
+- A business interpretation.
+
+| # | Business Question |
+|---|---|
+| 01 | What are the top 10 revenue-generating days? |
+| 02 | What are the top 10 days by trip volume? |
+| 03 | Which pickup zones generate the highest trip volumes? |
+| 04 | What are the busiest pickup hours? |
+| 05 | How is revenue distributed across boroughs? |
+| 06 | Which pickup zones have the longest average trip distances? |
+| 07 | Which weekdays have the highest trip demand? |
+
+Analytical scripts are located in `analytics/`, SQL queries in `analytics/sql/`, and generated results in `analytics/results/` and `analytics/charts/`.
+
+### Example Result
+
+The highest revenue-generating day in the processed dataset was March 12, 2026:
+
+- Trips: 150,117
+- Total revenue: $4,672,084.63
+
+## 6. Delta Lake Demonstrations
+
+Six independent demonstrations showcase important Delta Lake capabilities.
+
+| Demonstration | Description |
+|---|---|
+| Schema Evolution | Adds a new column and demonstrates compatibility with older records. |
+| MERGE and Time Travel | Corrects a trip record and examines historical table versions. |
+| GDPR Erasure | Demonstrates logical deletion, audit records, and physical removal through VACUUM in an isolated demo. |
+| CHECK Constraint | Rejects invalid records and verifies transaction atomicity. |
+| Delta History | Inspects table versions and recorded operations. |
+| OPTIMIZE and Z-ORDER | Compacts files and demonstrates data organization improvements. |
+
+### Demonstration Highlights
+
+- **MERGE:** A demonstration record is corrected from 16.96 to 26.96, with changes propagated across layers.
+- **GDPR:** Logical deletion is demonstrated across the three layers, with audit records and historical-version checks before VACUUM.
+- **CHECK:** An invalid append is rejected without changing the table version or row count.
+- **History:** Delta operations such as WRITE and MERGE are inspected.
+- **OPTIMIZE:** A demonstration table is compacted from five files to one, with Z-ORDER applied.
+
+**Important:** The GDPR demonstration is an educational technical scenario, not a certification of full GDPR compliance. Zero-retention VACUUM is used only in an isolated demonstration environment and must not be applied indiscriminately to production data.
+
+The OPTIMIZE performance measurement is based on a small demonstration dataset and should not be interpreted as a general performance benchmark.
+
+## 7. Data Governance
+
+The project implements a lightweight governance mechanism through Delta Lake metadata tables.
+
+Three governance components are maintained:
+
+- **Quality Log:** Records data quality validation results.
+- **Lineage Log:** Tracks source and output tables, including Delta versions and processing metadata.
+- **Data Catalog:** Automatically records available tables, versions, schemas, and file information.
+
+### Validated Governance Results
+
+| Component | Records |
+|---|---:|
+| Quality Log | 9 |
+| Lineage Log | 29 |
+| Data Catalog | 6 |
+
+Governance validation confirms consistency between pipeline layers and recorded metadata.
+
+## 8. Project Structure
+
+```text
+open-source-data-lakehouse-project/
+│
+├── analytics/
+│   ├── sql/
+│   │   ├── question_01.sql
+│   │   ├── question_02.sql
+│   │   └── ... question_07.sql
+│   ├── results/
+│   ├── charts/
+│   └── run_question_01.py ... run_question_07.py
+│
 ├── config/
-│   └── pipeline_config.yaml           # Pipeline configuration
+│   └── pipeline_config.yaml
+│
+├── data/
+│   └── raw/
+│       ├── yellow_tripdata_2026-01.parquet
+│       ├── yellow_tripdata_2026-02.parquet
+│       ├── yellow_tripdata_2026-03.parquet
+│       └── taxi_zone_lookup.csv
+│
+├── dockerr/
+│   └── seaweedfs/
+│       └── s3.json
+│
 ├── docker/
-│   ├── airflow/                       # Airflow Docker setup
-│   ├── grafana/                       # Grafana dashboards & datasources
-│   ├── marquez/                       # Marquez lineage configuration
-│   ├── metabase/                      # Metabase setup scripts
-│   ├── prometheus/                    # Prometheus configuration
-│   ├── statsd/                        # StatsD metrics mapping
-│   └── trino/                         # Trino catalog configuration
-├── docker-compose.yml                 # Docker services orchestration
+│   └── airflow/
+│       └── requirements.txt
+│
+├── airflow/
 ├── soda/
-│   └── checks.yml                     # Soda Core quality checks
-└── src/
-    ├── config.py                      # Configuration management
-    ├── generators/
-    │   └── sales_generator.py         # Synthetic data generator
-    ├── models/
-    │   └── schemas.py                 # Pydantic validation schemas
-    ├── processors/
-    │   ├── base_processor.py          # Abstract base class
-    │   ├── bronze_processor.py        # Raw data ingestion
-    │   ├── silver_processor.py        # Data cleaning & deduplication
-    │   ├── gold_processor.py          # Business aggregations
-    │   └── quality_checker.py         # Data quality validation
-    └── utils/
-        ├── database.py                # DuckDB connection manager
-        ├── logger.py                  # Logging configuration
-        ├── metrics.py                 # Custom Prometheus metrics
-        └── storage.py                 # MinIO/S3 client
+├── img/
+│
+├── src/
+│   ├── config.py
+│   ├── generators/
+│   ├── models/
+│   ├── processors/
+│   │   ├── base_processor.py
+│   │   ├── bronze_processor.py
+│   │   ├── silver_processor.py
+│   │   ├── gold_processor.py
+│   │   └── quality_checker.py
+│   └── utils/
+│       ├── database.py
+│       ├── governance.py
+│       ├── logger.py
+│       ├── metrics.py
+│       └── storage.py
+│
+├── docker-compose.yml
+├── requirements.txt
+├── LICENSE
+└── README.md
 ```
 
----
+The repository also contains test and demonstration scripts at its root, including schema evolution, MERGE, GDPR erasure, Delta history, CHECK constraints, OPTIMIZE, and governance validation.
 
-## **🔧 Setup Instructions**
+The `data/` directory is excluded from Git because the source Parquet datasets are large.
 
-### **1. Prerequisites**
+The `docker/airflow/requirements.txt` file belongs to the separate legacy Airflow environment. The root `requirements.txt` contains the dependencies for the current pipeline.
 
-- **Docker** and **Docker Compose** installed
-- Minimum **8GB RAM** recommended
-- **Git** for cloning the repository
+## 9. Installation and Execution
 
-### **2. Clone the Repository**
+### Prerequisites
+
+- Windows, Linux, or macOS.
+- Python 3.11.
+- Docker Desktop or Docker Engine with Docker Compose.
+- At least 8 GB RAM recommended.
+- Git.
+
+### 9.1 Clone the Repository
 
 ```bash
-git clone https://github.com/abeltavares/batch-data-pipeline.git
-cd batch-data-pipeline
+git clone https://github.com/dhahri372/open-source-data-lakehouse-project.git
+cd open-source-data-lakehouse-project
 ```
 
-### **3. Start All Services**
+Replace the repository URL with the actual private Git repository URL.
+
+### 9.2 Create a Python Virtual Environment
+
+**Windows CMD:**
+
+```cmd
+python -m venv .venv
+.venv\Scripts\activate
+```
+
+**Linux / macOS:**
 
 ```bash
-docker-compose up -d
+python3 -m venv .venv
+source .venv/bin/activate
 ```
 
-⚠️ **Note:** First startup takes 3-5 minutes to initialize all services. All components are containerized using Docker for easy deployment.
-
-### **4. Access the Services**
-
-| **Service**               | **URL**                          | **Credentials**          |
-|---------------------------|----------------------------------|--------------------------|
-| **Airflow UI**            | `http://localhost:8080`          | `admin` / `admin`        |
-| **Metabase**              | `http://localhost:3000`          | `admin@duckmesh.com` / `DuckMesh2025!` |
-| **Grafana**               | `http://localhost:3001`          | `admin` / `admin`        |
-| **MinIO Console**         | `http://localhost:9001`          | `minioadmin` / `minioadmin` |
-| **Trino UI**              | `http://localhost:8081/ui`       | *No Auth*                |
-| **Marquez (Lineage)**     | `http://localhost:3002`          | *No Auth*                |
-| **Prometheus**            | `http://localhost:9090`          | *No Auth*                |
-
----
-
-## **📥 Data Generation & Ingestion**
-
-### **1. Sales Data Simulation**
-
-The pipeline generates realistic sales transactions using **Faker** library with the following schema:
-
-```python
-{
-  "transaction_id": "uuid",
-  "customer_id": int,
-  "product_id": int,
-  "quantity": int,
-  "unit_price": float,
-  "total_amount": float,
-  "transaction_timestamp": "ISO 8601",
-  "payment_method": "credit_card | debit_card | cash | digital_wallet",
-  "store_id": int,
-  "status": "completed | pending | cancelled"
-}
-```
-
-**Data Quality Issues Injected:**
-- ~20% of records contain intentional issues (null values, future dates, negative amounts, mismatched totals, etc.)
-- Realistic simulation of real-world data quality problems
-
-### **2. Dimension Tables**
-
-- **Products** (50 items): Generated with faker-commerce
-- **Customers** (1,000 users): Includes demographics and segments
-
-### **3. Pipeline Execution**
-
-The Airflow DAG runs **hourly** by default and processes:
-- 100 sales transactions per run
-- Incremental loading to Bronze layer
-- Automatic dimension loading (idempotent)
-
-![Airflow DAG](img/airflow-dag.png)
-
----
-
-## **🔄 Data Processing Pipeline**
-
-### **Bronze Layer: Raw Data Ingestion**
-
-- **Purpose:** Store raw data as-is without validation
-- **Format:** JSON files in MinIO (s3://bronze/)
-- **Strategy:** Accept dirty data for downstream cleaning
-- **Idempotency:** Timestamped files prevent overwrites
-
-```python
-# Bronze processor accepts all data
-processor = BronzeProcessor()
-result = processor.process()
-# Output: {"key": "sales/sales_20250101_120000.json", "count": 100}
-```
-
-### **Silver Layer: Data Cleaning & Deduplication**
-
-- **Purpose:** Clean and validate data with business rules
-- **Format:** Delta Lake tables with partitioning
-- **Processing:** DuckDB for fast transformations
-- **Quality Rules:**
-  - Remove null required fields
-  - Filter future timestamps
-  - Validate payment methods & statuses
-  - Check amount calculations
-  - Deduplicate by transaction_id
-
-```python
-# Silver processor cleans and deduplicates
-processor = SilverProcessor()
-result = processor.process(bronze_key="sales/sales_20250101_120000.json")
-# Output: {
-#   "records_read": 100,
-#   "records_cleaned": 80,
-#   "records_written": 75,
-#   "duplicates_removed": 5
-# }
-```
-
-### **Gold Layer: Business Aggregations**
-
-Gold layer creates three business-critical tables using **parallel processing** (ThreadPoolExecutor):
-
-#### **1. Daily Sales Summary**
-```sql
-SELECT
-    partition_date,
-    COUNT(DISTINCT transaction_id) as total_transactions,
-    COUNT(DISTINCT customer_id) as unique_customers,
-    SUM(total_amount) as total_revenue,
-    AVG(total_amount) as avg_transaction_value,
-    SUM(quantity) as total_items_sold,
-    completion_rate
-FROM silver.sales
-GROUP BY partition_date
-```
-
-#### **2. Product Performance**
-```sql
-SELECT
-    product_id,
-    product_name,
-    category,
-    SUM(quantity) as units_sold,
-    SUM(total_amount) as revenue,
-    AVG(unit_price) as avg_selling_price
-FROM silver.sales
-JOIN bronze.products USING (product_id)
-WHERE status = 'completed'
-GROUP BY product_id, product_name, category
-```
-
-#### **3. Customer Segments**
-```sql
-SELECT
-    customer_id,
-    customer_segment,
-    COUNT(transaction_id) as purchase_count,
-    SUM(total_amount) as total_spend,
-    CASE
-        WHEN SUM(total_amount) > 1000 THEN 'High Value'
-        WHEN SUM(total_amount) > 500 THEN 'Medium Value'
-        ELSE 'Low Value'
-    END as value_tier
-FROM silver.sales
-JOIN bronze.customers USING (customer_id)
-GROUP BY customer_id, customer_segment
-```
-
-**Parallel Processing:**
-- All three aggregations run concurrently
-- ThreadPoolExecutor with 3 workers
-
----
-
-## **✅ Data Quality Validation**
-
-### **Soda Core Checks (15+ Rules)**
-
-The pipeline validates Silver data with comprehensive checks:
-
-```yaml
-checks for sales_silver:
-  # Volume checks
-  - row_count > 0
-  - row_count < 10000
-  
-  # Completeness
-  - missing_count(transaction_id) = 0
-  - missing_count(customer_id) = 0
-  
-  # Business rules
-  - failed rows: quantity <= 0
-  - failed rows: total_amount <= 0
-  - failed rows: total != quantity * unit_price
-  
-  # Validity
-  - duplicate_count(transaction_id) = 0
-  - valid payment_method values
-  - valid status values
-  
-  # Freshness
-  - freshness(transaction_timestamp) < 2h
-  
-  # Statistical
-  - avg(total_amount) between 50 and 2000
-  - max(total_amount) < 5000
-```
-
-**Quality Check Results:**
-- Tracked in Prometheus metrics
-- Visualized in Grafana dashboard
-- Logged in Airflow task logs
-
----
-
-## **🔍 Query Data with Trino**
-
-### **1. Run Trino CLI**
+### 9.3 Install Python Dependencies
 
 ```bash
-docker-compose exec trino trino --server https://localhost:8081
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-### **2. Connect to Delta Lake Catalog**
+### 9.4 Configure Object Storage
 
-```sql
-USE delta.analytics;
-SHOW TABLES;
+Review:
+
+- `config/pipeline_config.yaml`
+- `dockerr/seaweedfs/s3.json`
+
+The pipeline configuration uses environment-variable placeholders for S3 credentials.
+
+**Windows CMD:**
+
+```cmd
+set S3_ACCESS_KEY=nyc_taxi_access
+set S3_SECRET_KEY=nyc_taxi_secret
 ```
 
-### **3. Query Examples**
-
-```sql
--- Daily revenue trend
-SELECT 
-    partition_date,
-    total_revenue,
-    total_transactions
-FROM daily_sales_summary
-ORDER BY partition_date DESC
-LIMIT 7;
-
--- Top selling products
-SELECT 
-    product_name,
-    category,
-    revenue,
-    units_sold
-FROM product_performance
-WHERE data_date = CAST(CURRENT_DATE AS VARCHAR)
-ORDER BY revenue DESC
-LIMIT 10;
-
--- Customer value distribution
-SELECT 
-    value_tier,
-    COUNT(*) as customer_count,
-    AVG(total_spend) as avg_spend
-FROM customer_segments
-WHERE data_date = CAST(CURRENT_DATE AS VARCHAR)
-GROUP BY value_tier;
-
--- Join across layers
-SELECT 
-    p.category,
-    SUM(s.total_revenue) as category_revenue
-FROM delta.analytics.product_performance p
-JOIN delta.analytics.daily_sales_summary s
-    ON p.data_date = s.partition_date
-GROUP BY p.category
-ORDER BY category_revenue DESC;
-```
-
----
-
-## **📊 Data Visualization with Metabase**
-
-### **1. Access Metabase**
-
-Navigate to: `http://localhost:3000`
-
-**Credentials:**
-- Email: `admin@duckmesh.com`
-- Password: `DuckMesh2025!`
-
-### **2. Pre-configured Dashboard**
-
-The setup script automatically creates a **Sales Performance Dashboard** with:
-
-#### **KPI Cards:**
-- Total Revenue Today
-- Total Transactions Today
-- Unique Customers Today
-- Completion Rate Today
-
-#### **Visualizations:**
-- Daily Revenue Trend (Line Chart)
-- Top 10 Products by Revenue (Bar Chart)
-- Revenue by Category (Horizontal Bar)
-- Customer Value Distribution (Pie Chart)
-
-![Metabase Dashboard](img/metabase.png)
-
-### **3. Custom Queries**
-
-Create new questions using SQL:
-
-```sql
--- Weekly sales trend
-SELECT 
-    DATE_TRUNC('week', CAST(partition_date AS DATE)) as week,
-    SUM(total_revenue) as weekly_revenue
-FROM daily_sales_summary
-GROUP BY week
-ORDER BY week DESC
-LIMIT 12;
-
--- Product category performance
-SELECT 
-    category,
-    COUNT(DISTINCT product_id) as product_count,
-    SUM(revenue) as total_revenue,
-    AVG(revenue) as avg_product_revenue
-FROM product_performance
-WHERE data_date >= CURRENT_DATE - INTERVAL '30' DAY
-GROUP BY category;
-```
-
----
-
-## **📈 Data Lineage with Marquez**
-
-### **1. Access Marquez UI**
-
-Navigate to: `http://localhost:3002`
-
-### **2. View Pipeline Lineage**
-
-- **Namespace:** `duckmesh-sales`
-- **DAG:** `sales_delta_pipeline`
-
-Marquez automatically tracks:
-- Dataset inputs/outputs for each task
-- Transformations across Bronze → Silver → Gold
-- Column-level lineage (when available)
-- Run history and timing
-
-![Marquez Lineage](img/lineage.png)
-
-### **3. Lineage Features**
-
-**Tracked Entities:**
-- Datasets: Bronze files, Silver tables, Gold aggregations
-- Jobs: Airflow tasks
-- Runs: Execution history with success/failure status
-
-**Benefits:**
-- Impact analysis (what breaks if I change X?)
-- Root cause analysis (where did bad data come from?)
-- Compliance & auditing
-
----
-
-## **🔭 Observability with Prometheus & Grafana**
-
-### **1. Access Grafana**
-
-Navigate to: `http://localhost:3001`
-
-**Credentials:**
-- Username: `admin`
-- Password: `admin`
-
-### **2. Pre-configured Dashboard**
-
-**Sales Pipeline Observability** dashboard includes:
-
-#### **Health Metrics:**
-- Airflow Status
-- MinIO Health
-- Data Quality Status
-- Storage Usage
-
-#### **Performance Metrics:**
-- DAG Run Duration
-- Task Duration by Stage
-- Records Processed by Layer
-- Gold Table Row Counts
-
-#### **Resource Metrics:**
-- MinIO S3 Requests (successful vs errors)
-- Memory Usage
-- CPU Utilization
-
-![Grafana Dashboard](img/grafana.png)
-
-### **3. Custom Metrics**
-
-The pipeline pushes custom metrics to Prometheus:
-
-```python
-# Records processed
-pipeline_records_processed_total{layer="silver", table="sales"} 75
-
-# Data quality failures
-pipeline_data_quality_failures_total{check_name="No negative amounts"} 0
-
-# Table sizes
-pipeline_delta_table_rows{table_name="daily_sales_summary"} 30
-```
-
-### **4. Prometheus Queries**
-
-```promql
-# Average processing time per layer
-rate(airflow_task_duration_sum[1h]) / rate(airflow_task_duration_count[1h])
-
-# Success rate
-100 * (
-    sum(rate(airflow_dagrun_success_total[1h]))
-    /
-    sum(rate(airflow_dagrun_duration_count[1h]))
-)
-
-# Records processed per hour
-rate(pipeline_records_processed_total[1h])
-```
-
----
-
-## **🏆 Key Features**
-
-### **✅ Medallion Architecture**
-- Bronze → Silver → Gold layers
-- Progressive data quality improvement
-- Clear separation of concerns
-
-### **✅ Data Quality First**
-- 15+ Soda Core validation rules
-- Automatic dirty data generation for testing
-- Quality metrics in Grafana
-
-### **✅ ACID Transactions**
-- Delta Lake for Silver/Gold layers
-- Time travel support
-- Schema evolution
-
-### **✅ Idempotent Operations**
-- Safe to re-run any task
-- Deduplication in Silver layer
-- Upsert operations in Gold layer
-
-### **✅ Parallel Processing**
-- Gold aggregations run concurrently
-- ThreadPoolExecutor with 3 workers
-
-### **✅ Full Observability**
-- Custom Prometheus metrics
-- Grafana dashboards
-- Data lineage with Marquez
-- OpenLineage integration
-
-### **✅ Best Practices**
-- Error handling & retries
-- Comprehensive logging
-- Health checks for services
-- Docker containerization
-
----
-
-## **🔧 Configuration**
-
-### **Pipeline Configuration** (`config/pipeline_config.yaml`)
-
-```yaml
-pipeline:
-  name: "sales_delta_pipeline"
-  schedule: "@hourly"              # Cron schedule
-  start_date: "2025-01-01"
-  retries: 1
-
-data_generation:
-  sales_records_per_run: 100       # Records per DAG run
-  num_products: 50
-  num_customers: 1000
-  num_stores: 20
-
-aggregation:
-  trigger_hour: 0                  # UTC hour for Gold aggregation
-
-data_quality:
-  enabled: true
-  checks_path: "/opt/airflow/soda/checks.yml"
-  fail_on_error: false             # Continue on quality failures
-
-storage:
-  bronze_bucket: "bronze"
-  silver_bucket: "silver"
-  gold_bucket: "gold"
-
-observability:
-  metrics_enabled: true
-  job_name: "sales_pipeline"
-  prometheus_pushgateway: "prometheus-pushgateway:9091"
-  log_level: "INFO"
-  fail_on_error: false
-```
-
----
-
-## **🔧 Delta Lake Configuration**
-
-Delta Lake is used as the storage format for the Silver and Gold layers, providing ACID transactions, schema enforcement, and time travel capabilities. Below are the key configuration details:
-
-- **Storage Paths:**
-  - Silver Layer: `s3://silver/`
-  - Gold Layer: `s3://gold/`
-- **Partitioning:**
-  - Both Silver and Gold layers are partitioned by date for efficient querying.
-- **Schema Evolution:**
-  - Delta Lake automatically handles schema changes, ensuring compatibility with evolving data structures.
-- **Time Travel:**
-  - Enables querying historical data by specifying a timestamp or version.
-
-Delta Lake tables are registered in Trino for querying, and the metadata is managed automatically during the pipeline execution.
-
----
-
-## **🔄 Airflow DAG Details**
-
-The Airflow DAG orchestrates the entire pipeline, ensuring data flows through the Bronze, Silver, and Gold layers. Below are the key tasks and their dependencies:
-
-- **Tasks:**
-  1. **Generate Sales Data:** Simulates sales transactions and stores them in the Bronze layer.
-  2. **Ingest to Bronze:** Moves raw JSON data to the Bronze layer in MinIO.
-  3. **Process to Silver:** Cleans and deduplicates data, storing it in Delta Lake's Silver layer.
-  4. **Validate Silver Data:** Runs Soda Core checks to ensure data quality.
-  5. **Aggregate to Gold:** Creates business-critical tables (e.g., `daily_sales_summary`, `product_performance`, `customer_segments`) in the Gold layer.
-
-- **Dependencies:**
-  - The `Process to Silver` task depends on the successful completion of `Ingest to Bronze`.
-  - The `Validate Silver Data` task must complete before `Aggregate to Gold` begins.
-
-The DAG is scheduled to run hourly, ensuring timely updates to the data pipeline. Each task is idempotent, allowing safe re-runs in case of failures.
-
----
-
-## **🐛 Troubleshooting**
-
-### **Issue: Services not starting**
+**Linux / macOS:**
 
 ```bash
-# Check service status
-docker-compose ps
-
-# View logs
-docker-compose logs -f [service_name]
-
-# Restart all services
-docker-compose down && docker-compose up -d
+export S3_ACCESS_KEY=nyc_taxi_access
+export S3_SECRET_KEY=nyc_taxi_secret
 ```
 
-### **Issue: Airflow DAG not appearing**
+Use matching credentials in the SeaweedFS configuration.
+
+These values are demonstration credentials. Replace them with securely managed credentials in any deployment beyond the local demonstration environment. Never commit real secrets to Git.
+
+### 9.5 Start SeaweedFS
 
 ```bash
-# Check Airflow logs
-docker-compose logs -f airflow-scheduler
-
-# Verify DAG file
-docker exec -it airflow-scheduler ls -la /opt/airflow/dags/
-
-# Test DAG
-docker exec -it airflow-scheduler airflow dags test sales_delta_pipeline 2025-01-01
+docker compose up -d
 ```
 
-### **Issue: Trino can't query tables**
+SeaweedFS endpoints:
+
+| Service | URL |
+|---|---|
+| S3 API | http://localhost:8333 |
+| Master UI | http://localhost:9333 |
+| Filer UI | http://localhost:8888 |
+| Volume server | http://localhost:8080 |
+
+### 9.6 Execute the Pipeline
+
+Run the three processing stages in order:
 
 ```bash
-# Check if Delta tables exist in MinIO
-docker exec -it mc mc ls -r minio/gold/
-
-# Wait for Gold aggregation to run (check current hour)
-# Or manually trigger:
-docker exec -it airflow-scheduler \
-  airflow tasks test sales_delta_pipeline aggregate_to_gold 2025-01-01
-
-# Re-register tables in Trino
-docker-compose restart trino-init
+python -m src.processors.bronze_processor
 ```
-
-### **Issue: Metabase connection failed**
 
 ```bash
-# Check Trino health
-curl http://localhost:8081/v1/info
-
-# Re-run Metabase setup
-docker-compose restart metabase-setup
-docker-compose logs -f metabase-setup
+python -m src.processors.silver_processor
 ```
 
----
+```bash
+python -m src.processors.gold_processor
+```
 
-## **📎 Quick Reference Commands**
+### 9.7 Execute Business Questions
 
-| **Component**           | **Command**                                                              |
-|-------------------------|--------------------------------------------------------------------------|
-| **Start Services**      | `docker-compose up -d`                                                   |
-| **Stop Services**       | `docker-compose down`                                                    |
-| **View Logs**           | `docker-compose logs -f [service]`                                       |
-| **Rebuild**             | `docker-compose up --build --force-recreate -d`                          |
-| **Trigger DAG**         | `docker exec -it airflow-scheduler airflow dags trigger sales_delta_pipeline` |
-| **List Buckets**        | `docker exec -it mc mc ls minio/`                                        |
-| **Query Trino**         | `docker-compose exec trino trino`                                        |
-| **View Metrics**        | `curl http://localhost:9102/metrics`                                     |
-| **Check Health**        | `docker-compose ps`                                                      |
+For example:
 
----
+```bash
+python analytics/run_question_01.py
+```
 
-## **🚀 Future**
+Repeat for questions 02 through 07.
 
-- [ ] Implement CDC (Change Data Capture) for dimension tables
-- [ ] Add alerting with Slack for pipeline failures
-- [ ] Create maintenance DAG for VACUUM and OPTIMIZE on Gold tables
-- [ ] Add data cataloging 
-- [ ] Introduce machine learning features (churn prediction, demand forecasting)
-- [ ] Implement incremental materialized views in Gold layer
+### 9.8 Run Demonstrations
 
----
+Examples:
 
-## **🤝 Contributing**
+```bash
+python test_schema_evolution.py
+python test_merge_time_travel.py
+python test_gdpr_pipeline.py
+python test_check_constraint.py
+python test_delta_history.py
+python test_optimize.py
+```
 
-Contributions are welcome! Please feel free to submit issues or pull requests.
+Additional validation scripts are available at the project root.
 
-**Development Setup:**
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Run tests (when available)
-5. Commit changes (`git commit -m 'add awesome feature'`)
-6. Push to branch (`git push origin feature/awesome-feature`)
-7. Open a Pull Request
+### 9.9 Stop SeaweedFS
 
----
+```bash
+docker compose down
+```
 
-## **📜 License**
+## 10. Configuration
 
-This project is licensed under the [MIT License](LICENSE).
+The main pipeline configuration is stored in:
 
----
+`config/pipeline_config.yaml`
 
-## **🙌 Acknowledgments**
+It defines:
 
-- **Apache Airflow** team for the orchestration framework
-- **DuckDB** team for the blazing-fast analytical database
-- **Delta Lake** team for ACID transactions on data lakes
-- **Trino** community for the distributed query engine
-- **Metabase** team for the beautiful BI tool
-- **Soda** team for data quality checks
-- **Marquez** team for lineage tracking
-- All open-source contributors
+- Pipeline settings.
+- Bronze, Silver, and Gold bucket names.
+- S3 endpoint and credentials.
+- Dataset location.
+- Monthly input batches.
+- Taxi zone lookup file.
+- Data quality and observability settings.
 
----
+The current quality validation is implemented in the Silver processing workflow. The Soda-related configuration and legacy files are not required to execute the current pipeline.
 
-## **📞 Contact & Support**
+## 11. Limitations and Considerations
 
-- **GitHub Issues:** [Report bugs or request features](https://github.com/abeltavares/batch-data-pipeline/issues)
-- **Email:** abelst9@gmail.com
+- The solution is designed as a lightweight local demonstration, not a production-scale distributed platform.
+- Schema evolution is demonstrated through a simulated schema change.
+- The GDPR scenario demonstrates technical deletion mechanisms but does not guarantee full regulatory compliance.
+- Performance measurements are specific to the tested environment and dataset.
+- The project uses local S3-compatible storage rather than a managed cloud object store.
+- The solution processes monthly batches and does not implement a continuous streaming ingestion architecture.
 
----
+## 12. License
 
-### **⭐ If you found this helpful, please give it a star!**
+See the repository's `LICENSE` file for licensing information.
+
+## 13. Acknowledgments
+
+- New York City Taxi and Limousine Commission for publishing the trip datasets.
+- Delta Lake, DuckDB, PyArrow, and SeaweedFS open-source communities.
